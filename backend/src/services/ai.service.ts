@@ -45,10 +45,10 @@ interface RecentUserIncident {
 }
 
 const GEMINI_MODELS = [
-  'gemini-3.5-flash',
-  'gemini-3.8-flash',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
   'gemini-flash-latest',
-  'gemini-3.1-flash-lite',
+  'gemini-2.0-flash-lite',
   'gemini-flash-lite-latest',
 ] as const;
 
@@ -112,7 +112,7 @@ function stripMarkdownCodeFence(text: string): string {
 async function callGeminiGenerateContent(
   apiKey: string,
   payload: Record<string, unknown>,
-  timeoutMs = 15000
+  timeoutMs = 8000
 ): Promise<string | null> {
   for (const model of GEMINI_MODELS) {
     const controller = new AbortController();
@@ -129,7 +129,18 @@ async function callGeminiGenerateContent(
       );
 
       if (!response.ok) {
-        if ([400, 404, 429, 503].includes(response.status)) {
+        // Stop immediately on auth / invalid API key errors instead of retrying all models
+        if (response.status === 401 || response.status === 403) {
+          return null;
+        }
+        if (response.status === 400) {
+          const errBody = await response.text().catch(() => '');
+          if (errBody.includes('API_KEY_INVALID') || errBody.includes('API key not valid')) {
+            return null;
+          }
+          continue;
+        }
+        if ([404, 429, 503].includes(response.status)) {
           continue;
         }
         throw new Error(`Gemini API (${model}) returned HTTP ${response.status}`);
@@ -302,7 +313,7 @@ function buildSmartLocalReply(
   };
 }
 
-function detectImageMimeTypeFromBuffer(buffer: Buffer, fallbackMimeType: string): string {
+export function detectImageMimeTypeFromBuffer(buffer: Buffer, fallbackMimeType: string): string {
   if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
     return 'image/jpeg';
   }

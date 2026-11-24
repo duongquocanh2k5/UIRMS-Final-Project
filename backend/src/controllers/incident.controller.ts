@@ -9,7 +9,7 @@ import { AuthRequest } from '../middlewares/auth.middleware';
 import { incidentService } from '../services/incident.service';
 import { HTTP_STATUS, ERROR_MESSAGES, SUCCESS_MESSAGES, PAGINATION } from '../config/constants';
 import { validatePaginationParams } from '../utils/validators';
-import { aiService, type ChatMessage } from '../services/ai.service';
+import { aiService, detectImageMimeTypeFromBuffer, type ChatMessage } from '../services/ai.service';
 
 export class IncidentController {
   async chatWithAI(req: AuthRequest, res: Response): Promise<void> {
@@ -58,7 +58,7 @@ export class IncidentController {
   async createIncident(req: AuthRequest, res: Response): Promise<void> {
     try {
       const userId = req.user?.id;
-      const { category_id, title, description, location_name, district, latitude, longitude, priority } = req.body;
+      const { category_id, title, description, location_name, district, latitude, longitude, priority, images, image_base64, mime_type } = req.body;
 
       if (!userId) {
         res.status(HTTP_STATUS.UNAUTHORIZED).json({ error: ERROR_MESSAGES.UNAUTHORIZED });
@@ -81,10 +81,56 @@ export class IncidentController {
         priority,
       });
 
+      // Save any inline base64 images provided directly during incident creation
+      const rawImages: Array<{ image_base64: string; mime_type?: string | undefined }> = [];
+      if (Array.isArray(images)) {
+        for (const item of images.slice(0, 5)) {
+          if (typeof item === 'string' && item.trim()) {
+            rawImages.push({ image_base64: item.trim() });
+          } else if (item && typeof item === 'object' && typeof item.image_base64 === 'string' && item.image_base64.trim()) {
+            rawImages.push({
+              image_base64: item.image_base64.trim(),
+              mime_type: typeof item.mime_type === 'string' ? item.mime_type : undefined,
+            });
+          }
+        }
+      } else if (typeof image_base64 === 'string' && image_base64.trim()) {
+        rawImages.push({
+          image_base64: image_base64.trim(),
+          mime_type: typeof mime_type === 'string' ? mime_type : undefined,
+        });
+      }
+
+      for (const img of rawImages) {
+        try {
+          const dataUrlMatch = img.image_base64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+          const declaredMime =
+            dataUrlMatch?.[1] ||
+            (img.mime_type && img.mime_type.startsWith('image/') ? img.mime_type : 'image/jpeg');
+          const base64Data = (dataUrlMatch?.[2] || img.image_base64).replace(/\s+/g, '');
+          const buffer = Buffer.from(base64Data, 'base64');
+          if (buffer.length > 0) {
+            const actualMime = detectImageMimeTypeFromBuffer(buffer, declaredMime);
+            const dataUri = `data:${actualMime};base64,${buffer.toString('base64')}`;
+            await incidentService.addIncidentImage(incident.id, userId, dataUri, {
+              buffer,
+              mimeType: actualMime,
+            });
+          }
+        } catch (imgErr) {
+          console.error('Failed to attach inline image during createIncident:', imgErr);
+        }
+      }
+
+      const fullIncident =
+        rawImages.length > 0
+          ? (await incidentService.getIncidentById(incident.id)) || incident
+          : incident;
+
       res.status(HTTP_STATUS.CREATED).json({
         success: true,
         message: SUCCESS_MESSAGES.INCIDENT_CREATED,
-        data: incident,
+        data: fullIncident,
       });
     } catch (error) {
       console.error('Create incident error:', error);
@@ -139,9 +185,10 @@ export class IncidentController {
       const rawUrl = row.image_url.trim();
       const dataMatch = rawUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
       if (dataMatch) {
-        const mimeType = dataMatch[1] || 'image/jpeg';
+        const declaredMimeType = dataMatch[1] || 'image/jpeg';
         const base64Data = dataMatch[2] || '';
         const buffer = Buffer.from(base64Data, 'base64');
+        const mimeType = detectImageMimeTypeFromBuffer(buffer, declaredMimeType);
         res.setHeader('Content-Type', mimeType);
         res.setHeader('Content-Length', String(buffer.length));
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
@@ -180,7 +227,7 @@ export class IncidentController {
         imageUrl = `/uploads/incidents/${file.filename}`;
         try {
           const fileBuffer = fs.readFileSync(file.path);
-          const mimeType = file.mimetype || 'image/jpeg';
+          const mimeType = detectImageMimeTypeFromBuffer(fileBuffer, file.mimetype || 'image/jpeg');
           imageUrl = `data:${mimeType};base64,${fileBuffer.toString('base64')}`;
         } catch {
           // Fallback to static path if file read fails
@@ -188,13 +235,14 @@ export class IncidentController {
         imageSource = file.path;
       } else {
         const dataUrlMatch = rawBase64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
-        const mimeType = dataUrlMatch?.[1] || (typeof req.body?.mime_type === 'string' && req.body.mime_type.startsWith('image/') ? req.body.mime_type : 'image/jpeg');
-        const base64Data = dataUrlMatch?.[2] || rawBase64;
+        const declaredMimeType = dataUrlMatch?.[1] || (typeof req.body?.mime_type === 'string' && req.body.mime_type.startsWith('image/') ? req.body.mime_type : 'image/jpeg');
+        const base64Data = (dataUrlMatch?.[2] || rawBase64).replace(/\s+/g, '');
         const buffer = Buffer.from(base64Data, 'base64');
         if (!buffer.length) {
           res.status(HTTP_STATUS.BAD_REQUEST).json({ error: 'The uploaded image is invalid.' });
           return;
         }
+        const mimeType = detectImageMimeTypeFromBuffer(buffer, declaredMimeType);
         imageUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
         imageSource = { buffer, mimeType };
       }

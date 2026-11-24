@@ -22,18 +22,11 @@ export class IncidentService {
     const { category_id, title, description, location_name, district, latitude, longitude, priority } = input;
 
     const result = await query<Incident>(
-      `WITH new_incident AS (
-         INSERT INTO incidents (user_id, category_id, title, description, location_name, district, location_point, priority)
-         VALUES ($1, $2, $3, $4, $5, $6, ST_SetSRID(ST_Point($7, $8), 4326), COALESCE($9, 'medium'))
-         RETURNING *
-       ),
-       duplicate_candidate AS (
+      `WITH duplicate_candidate AS (
          SELECT existing.id
          FROM incidents existing
-         CROSS JOIN new_incident created
-         WHERE existing.id <> created.id
-           AND existing.deleted_at IS NULL
-           AND existing.category_id = created.category_id
+         WHERE existing.deleted_at IS NULL
+           AND existing.category_id = $2
            AND existing.status NOT IN ('completed', 'rejected')
            AND ST_DWithin(
              existing.location_point::GEOGRAPHY,
@@ -42,21 +35,32 @@ export class IncidentService {
            )
          ORDER BY existing.created_at ASC
          LIMIT 1
-       ),
-       updated_incident AS (
-         UPDATE incidents
-         SET is_duplicate = TRUE,
-             duplicate_of = duplicate_candidate.id,
-             updated_at = NOW()
-         FROM duplicate_candidate
-         WHERE incidents.id = (SELECT id FROM new_incident)
-         RETURNING incidents.*
        )
-       SELECT * FROM updated_incident
-       UNION ALL
-       SELECT * FROM new_incident
-       WHERE NOT EXISTS (SELECT 1 FROM duplicate_candidate)
-       LIMIT 1;`,
+       INSERT INTO incidents (
+         user_id,
+         category_id,
+         title,
+         description,
+         location_name,
+         district,
+         location_point,
+         priority,
+         is_duplicate,
+         duplicate_of
+       )
+       VALUES (
+         $1,
+         $2,
+         $3,
+         $4,
+         $5,
+         $6,
+         ST_SetSRID(ST_Point($7, $8), 4326),
+         COALESCE($9, 'medium'),
+         EXISTS (SELECT 1 FROM duplicate_candidate),
+         (SELECT id FROM duplicate_candidate)
+       )
+       RETURNING *;`,
       [userId, category_id, title, description, location_name, district ?? null, longitude, latitude, priority]
     );
 

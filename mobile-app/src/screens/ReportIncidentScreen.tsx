@@ -197,6 +197,29 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
     useEffect(() => {
         void getLocation();
         void loadCategories();
+        if (Platform.OS === 'android' && typeof ImagePicker.getPendingResultAsync === 'function') {
+            void (async () => {
+                try {
+                    const pending = await ImagePicker.getPendingResultAsync();
+                    if (pending && 'canceled' in pending && !pending.canceled && Array.isArray(pending.assets) && pending.assets.length > 0) {
+                        const recovered: SelectedPhoto[] = pending.assets
+                            .slice(0, MAX_PHOTOS)
+                            .map((asset) => ({
+                                uri: asset.uri,
+                                base64: asset.base64 || null,
+                                mimeType: asset.mimeType || 'image/jpeg',
+                            }));
+                        setPhotos((prev) => {
+                            const existingUris = new Set(prev.map((item) => item.uri));
+                            const uniqueNew = recovered.filter((item) => !existingUris.has(item.uri));
+                            return [...prev, ...uniqueNew].slice(0, MAX_PHOTOS);
+                        });
+                    }
+                } catch {
+                    // ignore pending result check error
+                }
+            })();
+        }
         return () => {
             if (speechRecognitionRef.current) {
                 try {
@@ -391,6 +414,10 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
             );
             return;
         }
+        if (Platform.OS === 'web') {
+            void chooseImage(false);
+            return;
+        }
         Alert.alert(
             t('Thêm ảnh hiện trường', 'Add Incident Photos'),
             t(
@@ -526,6 +553,25 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
         }
         try {
             setLoading(true);
+            const inlineImages = photos
+                .map((photo) => {
+                    const base64 =
+                        photo.base64 ||
+                        (photo.uri.startsWith('data:image/') ? photo.uri.split(',')[1] || '' : '');
+                    if (!base64) return null;
+                    return {
+                        image_base64: base64,
+                        mime_type: photo.mimeType || 'image/jpeg',
+                    };
+                })
+                .filter((item): item is { image_base64: string; mime_type: string } => Boolean(item));
+
+            const initialPhotoUris = photos.map((photo) =>
+                photo.base64 && !photo.uri.startsWith('data:')
+                    ? `data:${photo.mimeType || 'image/jpeg'};base64,${photo.base64}`
+                    : photo.uri
+            );
+
             const response = await apiClient.createIncident({
                 category_id: Number(category),
                 title: title.trim(),
@@ -535,12 +581,24 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
                 latitude: coordinates.latitude,
                 longitude: coordinates.longitude,
                 priority: priority as 'low' | 'medium' | 'high',
+                ...(inlineImages.length > 0 ? { images: inlineImages } : {}),
             });
             const incidentId = response.data?.id;
-            if (photos.length > 0 && incidentId) {
-                let uploadedCount = 0;
+            const serverSavedImagesCount = Array.isArray(response.data?.images)
+                ? response.data.images.length
+                : Array.isArray(response.data?.image_urls)
+                  ? response.data.image_urls.length
+                  : 0;
+
+            if (photos.length > 0 && incidentId && serverSavedImagesCount < photos.length) {
+                let uploadedCount = serverSavedImagesCount;
                 let lastUploadError: any = null;
-                for (const photo of photos) {
+                const remainingPhotos =
+                    serverSavedImagesCount === 0
+                        ? photos
+                        : photos.filter((photo) => !photo.base64 && !photo.uri.startsWith('data:image/'));
+
+                for (const photo of remainingPhotos) {
                     try {
                         await apiClient.uploadIncidentImage(
                             incidentId,
@@ -554,21 +612,36 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
                     }
                 }
                 if (uploadedCount < photos.length) {
+                    const partialMessage = t(
+                        `Đã tải lên ${uploadedCount}/${photos.length} ảnh. ${lastUploadError?.message || 'Vui lòng kiểm tra kết nối.'}`,
+                        `Uploaded ${uploadedCount}/${photos.length} photos. ${lastUploadError?.message || 'Please check your connection.'}`
+                    );
+                    if (Platform.OS === 'web') {
+                        window.alert(partialMessage);
+                        navigation.replace('IncidentDetail', { id: incidentId, initialPhotoUris });
+                        return;
+                    }
                     Alert.alert(
                         t('Đã tạo báo cáo nhưng lỗi tải một số ảnh', 'Report Created, Some Photos Failed'),
-                        t(
-                            `Đã tải lên ${uploadedCount}/${photos.length} ảnh. ${lastUploadError?.message || 'Vui lòng kiểm tra kết nối.'}`,
-                            `Uploaded ${uploadedCount}/${photos.length} photos. ${lastUploadError?.message || 'Please check your connection.'}`
-                        ),
+                        partialMessage,
                         [
                             {
                                 text: t('Xem báo cáo', 'View Report'),
-                                onPress: () => navigation.replace('IncidentDetail', { id: incidentId }),
+                                onPress: () => navigation.replace('IncidentDetail', { id: incidentId, initialPhotoUris }),
                             },
                         ]
                     );
                     return;
                 }
+            }
+            if (Platform.OS === 'web') {
+                window.alert(t('Đã gửi báo cáo. Cảm ơn bạn đã góp phần xây dựng đô thị tốt hơn.', 'Report Submitted. Thank you for helping improve our city.'));
+                if (incidentId) {
+                    navigation.replace('IncidentDetail', { id: incidentId, initialPhotoUris });
+                } else {
+                    navigation.goBack();
+                }
+                return;
             }
             Alert.alert(
                 t('Đã gửi báo cáo', 'Report Submitted'),
@@ -578,7 +651,7 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
                         text: t('Xem chi tiết báo cáo', 'View Report Details'),
                         onPress: () =>
                             incidentId
-                                ? navigation.replace('IncidentDetail', { id: incidentId })
+                                ? navigation.replace('IncidentDetail', { id: incidentId, initialPhotoUris })
                                 : navigation.goBack(),
                     },
                 ]
@@ -795,9 +868,14 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
                             showsHorizontalScrollIndicator={false}
                             contentContainerStyle={styles.multiPhotoScroll}
                         >
-                            {photos.map((item, idx) => (
+                            {photos.map((item, idx) => {
+                                const previewUri =
+                                    item.base64 && !item.uri.startsWith('data:')
+                                        ? `data:${item.mimeType || 'image/jpeg'};base64,${item.base64}`
+                                        : item.uri;
+                                return (
                                 <View key={`${item.uri}-${idx}`} style={styles.photoThumbWrap}>
-                                    <Image source={{ uri: item.uri }} style={styles.photoThumbImage} />
+                                    <Image source={{ uri: previewUri }} style={styles.photoThumbImage} />
                                     <View style={styles.photoIndexBadge}>
                                         <Text style={styles.photoIndexText}>#{idx + 1}</Text>
                                     </View>
@@ -809,7 +887,8 @@ export default function ReportIncidentScreen({ navigation, route }: any) {
                                         <Ionicons name="close" size={14} color="#FFF" />
                                     </TouchableOpacity>
                                 </View>
-                            ))}
+                                );
+                            })}
 
                             {photos.length < MAX_PHOTOS && (
                                 <TouchableOpacity

@@ -19,6 +19,7 @@ import {
   Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { apiClient } from '../services/api';
 import SafeMapView from '../components/SafeMapView';
 import { useLanguage } from '../context/LanguageContext';
@@ -112,9 +113,10 @@ const deduplicateAddress = (address: string | undefined, t: (vi: string, en: str
 export default function IncidentDetailScreen({ route, navigation }: any) {
   const { language, t, translateCategory } = useLanguage();
   const { user } = useAuth();
-  const { id } = route.params;
+  const { id, initialPhotoUris } = route.params;
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [selectedImage, setSelectedImage] = useState<ImagePreview | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [editModalVisible, setEditModalVisible] = useState(false);
@@ -148,6 +150,84 @@ export default function IncidentDetailScreen({ route, navigation }: any) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleAddPhotos = async (useCamera: boolean) => {
+    if (!incident) return;
+    const permission = useCamera
+      ? await ImagePicker.requestCameraPermissionsAsync()
+      : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert(
+        t('Cần cấp quyền', 'Permission required'),
+        useCamera
+          ? t('Vui lòng cấp quyền camera trong cài đặt thiết bị.', 'Please allow camera access in device settings.')
+          : t('Vui lòng cấp quyền thư viện ảnh trong cài đặt thiết bị.', 'Please allow photo library access in device settings.')
+      );
+      return;
+    }
+
+    const result = useCamera
+      ? await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.5,
+          base64: true,
+          allowsEditing: true,
+          aspect: [4, 3],
+        })
+      : await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.5,
+          base64: true,
+          allowsMultipleSelection: true,
+          selectionLimit: 5,
+        });
+
+    if (result.canceled || !result.assets || result.assets.length === 0) return;
+
+    try {
+      setUploadingPhoto(true);
+      let uploaded = 0;
+      for (const asset of result.assets) {
+        await apiClient.uploadIncidentImage(
+          incident.id,
+          asset.uri,
+          asset.base64 || undefined,
+          asset.mimeType || undefined
+        );
+        uploaded += 1;
+      }
+      await loadIncident();
+      if (uploaded > 0) {
+        Alert.alert(
+          t('Đã tải ảnh lên', 'Photos Uploaded'),
+          t(`Đã đính kèm thêm ${uploaded} ảnh hiện trường vào báo cáo.`, `Attached ${uploaded} photo(s) to the report.`)
+        );
+      }
+    } catch (err: any) {
+      Alert.alert(
+        t('Lỗi tải ảnh', 'Upload Failed'),
+        err?.message || t('Không thể tải ảnh lên. Vui lòng thử lại.', 'Unable to upload photo. Please try again.')
+      );
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const promptAddPhotos = () => {
+    if (Platform.OS === 'web') {
+      void handleAddPhotos(false);
+      return;
+    }
+    Alert.alert(
+      t('Bổ sung ảnh hiện trường', 'Add Incident Photos'),
+      t('Chọn nguồn ảnh để đính kèm vào báo cáo:', 'Choose a photo source to attach to this report:'),
+      [
+        { text: t('Chụp ảnh mới', 'Take Photo'), onPress: () => void handleAddPhotos(true) },
+        { text: t('Chọn từ thư viện', 'Choose from Library'), onPress: () => void handleAddPhotos(false) },
+        { text: t('Hủy', 'Cancel'), style: 'cancel' },
+      ]
+    );
   };
 
   const openEditModal = () => {
@@ -287,16 +367,28 @@ export default function IncidentDetailScreen({ route, navigation }: any) {
     );
   }
 
-  const coordinates =
-    Number.isFinite(incident.latitude) && Number.isFinite(incident.longitude)
-      ? { latitude: Number(incident.latitude), longitude: Number(incident.longitude) }
-      : null;
+  const hasValidCoordinates =
+    incident.latitude !== null &&
+    incident.latitude !== undefined &&
+    incident.longitude !== null &&
+    incident.longitude !== undefined &&
+    Number.isFinite(Number(incident.latitude)) &&
+    Number.isFinite(Number(incident.longitude));
+  const coordinates = hasValidCoordinates
+    ? { latitude: Number(incident.latitude), longitude: Number(incident.longitude) }
+    : null;
   const beforeImages = incident.images?.filter((image) => image.is_before !== false) || [];
   const resultImages = incident.images?.filter((image) => image.is_before === false) || [];
+  const fallbackPhotoUris: string[] =
+    Array.isArray(incident.image_urls) && incident.image_urls.length > 0
+      ? incident.image_urls
+      : Array.isArray(initialPhotoUris)
+        ? initialPhotoUris.filter((u: any): u is string => typeof u === 'string' && Boolean(u))
+        : [];
   const displayedBeforeImages: ImagePreview[] =
     beforeImages.length > 0
       ? beforeImages
-      : (incident.image_urls || []).map((image_url, index) => ({
+      : fallbackPhotoUris.map((image_url, index) => ({
           id: `legacy-${index}`,
           image_url,
           is_before: true,
@@ -663,6 +755,24 @@ export default function IncidentDetailScreen({ route, navigation }: any) {
 
       {incident.status === 'pending' && (!user || user.id === incident.user_id) && (
         <View style={styles.section}>
+          <TouchableOpacity
+            style={[styles.editButton, { marginBottom: 10 }, uploadingPhoto && { opacity: 0.6 }]}
+            onPress={promptAddPhotos}
+            disabled={uploadingPhoto}
+          >
+            {uploadingPhoto ? (
+              <ActivityIndicator size="small" color="#0A9D96" />
+            ) : (
+              <>
+                <Ionicons name="camera-outline" size={18} color="#0A9D96" />
+                <Text style={styles.editButtonText}>
+                  {displayedBeforeImages.length > 0
+                    ? t('Thêm ảnh hiện trường khác', 'Add More Incident Photos')
+                    : t('Đính kèm ảnh hiện trường', 'Attach Incident Photo')}
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
           <TouchableOpacity style={styles.editButton} onPress={openEditModal}>
             <Ionicons name="create-outline" size={18} color="#0A9D96" />
             <Text style={styles.editButtonText}>{t('Chỉnh sửa nội dung báo cáo', 'Edit Report Details')}</Text>

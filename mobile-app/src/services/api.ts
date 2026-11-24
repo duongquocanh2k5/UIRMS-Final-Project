@@ -219,7 +219,7 @@ class ApiClient {
     const response = await this.client.post<{ success: boolean; data: AIChatResponse }>(
       '/incidents/ai-chat',
       { message, history, language },
-      { timeout: 25000 }
+      { timeout: 45000 }
     );
     return response.data;
   }
@@ -233,8 +233,12 @@ class ApiClient {
     latitude: number;
     longitude: number;
     priority?: 'low' | 'medium' | 'high';
+    images?: Array<{ image_base64: string; mime_type?: string }>;
   }) {
-    const response = await this.client.post('/incidents', data);
+    const response = await this.client.post('/incidents', data, { timeout: 60000 });
+    if (response.data?.data) {
+      response.data.data = normalizeIncidentImages(response.data.data);
+    }
     return response.data;
   }
 
