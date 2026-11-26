@@ -176,19 +176,55 @@ export default function Stats() {
     function exportReport() {
         if (!overview) return;
 
+        const round2 = (value: number) => Number(Number(value ?? 0).toFixed(2));
+        const metricCol = t('Chỉ số', 'Metric');
+        const valueCol = t('Giá trị', 'Value');
+
         const workbook = XLSX.utils.book_new();
         const summarySheet = XLSX.utils.json_to_sheet([
-            { 'Chỉ số': 'Thời gian xử lý trung bình (ngày)', 'Giá trị': overview.avgProcessingDays },
-            { 'Chỉ số': 'Thay đổi thời gian xử lý (%)', 'Giá trị': overview.avgProcessingDaysChange },
-            { 'Chỉ số': 'Tỷ lệ hoàn tất đúng hạn (%)', 'Giá trị': overview.onTimeRate },
-            { 'Chỉ số': 'Tỷ lệ từ chối (%)', 'Giá trị': overview.rejectionRate },
-            { 'Chỉ số': 'Thay đổi tỷ lệ từ chối (%)', 'Giá trị': overview.rejectionRateChange },
+            { [metricCol]: t('Thời gian xử lý trung bình (ngày)', 'Avg. Resolution Time (days)'), [valueCol]: round2(overview.avgProcessingDays) },
+            { [metricCol]: t('Thay đổi thời gian xử lý (%)', 'Resolution Time Change (%)'), [valueCol]: round2(overview.avgProcessingDaysChange) },
+            { [metricCol]: t('Tỷ lệ hoàn tất đúng hạn (%)', 'On-Time SLA Rate (%)'), [valueCol]: round2(overview.onTimeRate) },
+            { [metricCol]: t('Tỷ lệ từ chối (%)', 'Rejection Rate (%)'), [valueCol]: round2(overview.rejectionRate) },
+            { [metricCol]: t('Thay đổi tỷ lệ từ chối (%)', 'Rejection Rate Change (%)'), [valueCol]: round2(overview.rejectionRateChange) },
         ]);
-        XLSX.utils.book_append_sheet(workbook, summarySheet, 'Tổng quan');
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(overview.trend.map((row) => ({ Ngày: row.date, 'Tiếp nhận': row.received, 'Đã xử lý': row.completed }))), 'Xu hướng');
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet((districts ?? []).map((row) => ({ 'Quận/Huyện': row.district, 'Tổng báo cáo': row.total }))), 'Theo quận huyện');
-        XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet((categories ?? []).map((row) => ({ Tháng: row.month, 'Loại sự cố': row.category, 'Tổng báo cáo': row.total }))), 'Theo loại hàng tháng');
-        XLSX.writeFile(workbook, `uirms-thong-ke-${range.from}-${range.to}.xlsx`);
+
+        XLSX.utils.book_append_sheet(workbook, summarySheet, t('Tổng quan', 'Overview'));
+        XLSX.utils.book_append_sheet(
+            workbook,
+            XLSX.utils.json_to_sheet(
+                overview.trend.map((row) => ({
+                    [t('Ngày', 'Date')]: row.date,
+                    [t('Tiếp nhận', 'Intake')]: row.received,
+                    [t('Đã xử lý', 'Completed')]: row.completed,
+                }))
+            ),
+            t('Xu hướng', 'Trends')
+        );
+        XLSX.utils.book_append_sheet(
+            workbook,
+            XLSX.utils.json_to_sheet(
+                (districts ?? []).map((row) => ({
+                    [t('Quận/Huyện', 'District')]: row.district,
+                    [t('Tổng báo cáo', 'Total Reports')]: row.total,
+                }))
+            ),
+            t('Theo quận huyện', 'By District')
+        );
+        XLSX.utils.book_append_sheet(
+            workbook,
+            XLSX.utils.json_to_sheet(
+                (categories ?? []).map((row) => ({
+                    [t('Tháng', 'Month')]: row.month,
+                    [t('Loại sự cố', 'Incident Category')]: translateCategory(row.category),
+                    [t('Tổng báo cáo', 'Total Reports')]: row.total,
+                }))
+            ),
+            t('Theo loại hàng tháng', 'Monthly Categories')
+        );
+
+        const filePrefix = t('uirms-thong-ke', 'uirms-analytics');
+        XLSX.writeFile(workbook, `${filePrefix}-${range.from}-${range.to}.xlsx`);
     }
 
     return (

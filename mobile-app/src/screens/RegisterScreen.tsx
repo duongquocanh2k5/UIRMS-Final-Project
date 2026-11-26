@@ -164,9 +164,6 @@ export default function RegisterScreen({ navigation }: any) {
         <LanguageToggle />
       </View>
       <ConditionalLoader visible={loading} message={t('Đang xử lý...', 'Processing...')} />
-      <TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}>
-        <Text style={styles.forgotLink}>{t('Quên mật khẩu?', 'Forgot password?')}</Text>
-      </TouchableOpacity>
 
       <View style={styles.form}>
         <View style={styles.fieldGroup}>
@@ -283,9 +280,14 @@ export default function RegisterScreen({ navigation }: any) {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => navigation.navigate('Login')}>
-          <Text style={styles.link}>{t('Đã có tài khoản? Đăng nhập', 'Already have an account? Log in')}</Text>
-        </TouchableOpacity>
+        <View style={styles.footerLinks}>
+          <TouchableOpacity onPress={() => navigation.navigate('Login')}>
+            <Text style={styles.link}>{t('Đã có tài khoản? Đăng nhập', 'Already have an account? Log in')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => navigation.navigate('ForgotPassword')}>
+            <Text style={styles.forgotLink}>{t('Quên mật khẩu?', 'Forgot password?')}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     </ScrollView>
   );
@@ -355,10 +357,17 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
   },
+  footerLinks: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: 8,
+    gap: 12,
+  },
   link: {
     color: '#2563eb',
-    textAlign: 'center',
-    marginTop: 12,
+    fontSize: 13.5,
   },
   errorText: {
     color: '#dc2626',
@@ -366,8 +375,7 @@ const styles = StyleSheet.create({
   },
   forgotLink: {
     color: '#2563eb',
-    textAlign: 'right',
-    marginBottom: 12,
-    marginTop: -6,
+    fontSize: 13.5,
+    fontWeight: '600',
   },
 });
