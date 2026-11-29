@@ -60,7 +60,18 @@ export class AuthService {
       return result[0]!;
     } catch (error: any) {
       if (error.code === '23505') {
-        // Unique constraint violation
+        // Unique constraint violation — inspect exact PostgreSQL constraint/detail
+        const constraint = String(error.constraint || '').toLowerCase();
+        const detail = String(error.detail || '').toLowerCase();
+        if (constraint.includes('phone') || detail.includes('(phone)')) {
+          throw new Error('User with this phone already exists');
+        }
+        if (constraint.includes('identity') || detail.includes('(identity_number)')) {
+          throw new Error('User with this identity_number already exists');
+        }
+        if (constraint.includes('email') || detail.includes('(email)')) {
+          throw new Error('User with this email already exists');
+        }
         throw new Error('User with this email or phone already exists');
       }
       throw error;
