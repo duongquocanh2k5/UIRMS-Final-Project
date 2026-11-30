@@ -14,6 +14,9 @@
 
 - **Admin Web Portal:** [https://uirms-final-project-1.onrender.com](https://uirms-final-project-1.onrender.com)
 - **GitHub Repository:** [https://github.com/duongquocanh2k5/UIRMS-Final-Project.git](https://github.com/duongquocanh2k5/UIRMS-Final-Project.git)
+- account for Admin-Web( super admin): superadmin.demo@uirms.vn
+- password : Admin@123456
+  
 
 > **Lưu ý:** Hệ thống đang được triển khai trên Render. Nếu server ở trạng thái ngủ (cold start), lần truy cập đầu tiên có thể mất khoảng 30–60 giây để khởi động lại.
 
