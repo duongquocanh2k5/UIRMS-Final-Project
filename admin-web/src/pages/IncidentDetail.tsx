@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowLeft, Bot, CheckCircle2, Clock3, MapPin, RefreshCw, Sparkles, Star } from 'lucide-react';
+import L from 'leaflet';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapContainer, Marker, Popup, useMap } from 'react-leaflet';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -14,6 +15,14 @@ import { formatVietnamDateTime, parseDatabaseDateTime } from '../utils/dateTime'
 import { useLanguage } from '../context/LanguageContext';
 
 const TileLayer = MapLayers;
+
+const incidentPinIcon = L.divIcon({
+    className: '',
+    html: '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="42" viewBox="0 0 32 42" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35));"><path d="M16 0C7.163 0 0 7.163 0 16c0 11.2 16 26 16 26s16-14.8 16-26C32 7.163 24.837 0 16 0z" fill="#dc2626"/><circle cx="16" cy="15.5" r="6" fill="#ffffff"/></svg>',
+    iconSize: [32, 42],
+    iconAnchor: [16, 42],
+    popupAnchor: [0, -38],
+});
 
 const statusLabels: Record<AdminIncident['status'], string> = { pending: 'Mới', assigned: 'Đã tiếp nhận', in_progress: 'Đang xử lý', completed: 'Hoàn tất', rejected: 'Từ chối' };
 const priorityLabels: Record<AdminIncident['priority'], string> = { low: 'Thấp', medium: 'Trung bình', high: 'Cao', critical: 'Khẩn cấp' };
@@ -852,6 +861,7 @@ export default function IncidentDetail() {
                                 <MapZoomController center={[latitude, longitude]} zoom={mapZoom} trigger={mapZoomTrigger} />
                                 <Marker
                                     position={[latitude, longitude]}
+                                    icon={incidentPinIcon}
                                     eventHandlers={{
                                         click: () => zoomToArea(18, 'spot'),
                                     }}
